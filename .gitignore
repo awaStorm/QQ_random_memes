@@ -1,0 +1,35 @@
+# 本地数据（含收藏快照、表情池、登录配置、token 等私人内容）
+app/data/
+backups/
+backup_*/
+tools/
+
+# 内部开发与测试文档（含本机账号、探测记录，暂不公开）
+重构计划.md
+M0测试报告.md
+待办测试清单.md
+
+# 运行与构建产物
+__pycache__/
+*.py[cod]
+*.log
+.venv/
+venv/
+build/
+dist/
+*.spec
+
+# 旧版与本地测试产物
+app/legacy_*
+app/*.bak
+app/*.json
+app/ui_screenshot*.png
+app/min_test.png
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+Desktop.ini
+.codebuddy/
+.vscode/
+.idea/
