@@ -1,6 +1,7 @@
 """PySide6 现代高 DPI 界面。"""
 from __future__ import annotations
 
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QFrame, QGridLayout,
+    QAbstractItemView, QApplication, QCheckBox, QDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
     QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
     QSizePolicy, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -52,6 +53,12 @@ QTableWidget { gridline-color: #172033; }
 QCheckBox { spacing: 8px; color: #e5e7eb; }
 QScrollBar:vertical { background: #0b1220; width: 10px; border-radius: 5px; }
 QScrollBar::handle:vertical { background: #334155; border-radius: 5px; min-height: 24px; }
+QDialog#guideDialog { background: #0f172a; }
+QLabel#dialogBadge { background: #172554; color: #93c5fd; border-radius: 9px; padding: 4px 10px; font-size: 12px; font-weight: 600; }
+QLabel#dialogTitle { font-size: 21px; font-weight: 700; color: #f8fafc; }
+QLabel#dialogBody { color: #cbd5e1; font-size: 13px; }
+QLabel#dialogStep { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 10px 12px; color: #e2e8f0; font-size: 13px; }
+QLabel#dialogHint { color: #94a3b8; font-size: 12px; }
 """
 
 
@@ -81,8 +88,119 @@ def make_card(parent=None):
     return frame, layout
 
 
+def find_guide_file():
+    """定位 SnowLuma安装指引.md（源码运行在项目根目录；打包后在 exe 同目录）。"""
+    candidates = []
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "SnowLuma安装指引.md")
+    candidates.extend([
+        core.WORKSPACE / "SnowLuma安装指引.md",
+        core.APP_DIR / "SnowLuma安装指引.md",
+        core.APP_DIR.parent / "SnowLuma安装指引.md",
+    ])
+    for path in candidates:
+        if path.exists():
+            return path
+    return candidates[0]
+
+
+def open_guide_file(parent=None):
+    """用系统默认程序打开 SnowLuma 安装指引 Markdown，失败时给出提示。"""
+    path = find_guide_file()
+    if not path.exists():
+        QMessageBox.warning(
+            parent,
+            "找不到安装指引",
+            f"未找到安装指引文件：\n{path}\n\n请确认 `SnowLuma安装指引.md` 与程序放在一起。",
+        )
+        return False
+    opened = False
+    try:
+        opened = bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))))
+    except Exception:
+        opened = False
+    if not opened:
+        try:
+            os.startfile(str(path))
+            opened = True
+        except Exception:
+            opened = False
+    if not opened:
+        QMessageBox.information(
+            parent,
+            "安装指引位置",
+            f"无法自动打开，请手动打开这个文件：\n{path}",
+        )
+        return False
+    return True
+
+
+class FirstRunGuideDialog(QDialog):
+    """首次启动时的 SnowLuma 配置提醒弹窗。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("guideDialog")
+        self.setWindowTitle("首次使用：请先配置 SnowLuma")
+        self.setModal(True)
+        self.setFixedWidth(580)
+        self.guide_opened = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(26, 24, 26, 22)
+        layout.setSpacing(12)
+
+        badge = QLabel("首次启动 · 使用前必读")
+        badge.setObjectName("dialogBadge")
+        badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        layout.addWidget(badge)
+
+        title = QLabel("先配置 SnowLuma，再开始使用")
+        title.setObjectName("dialogTitle")
+        layout.addWidget(title)
+
+        body = QLabel(
+            "本工具需要先在本机安装并启动 SnowLuma（第三方 QQ 桥接工具），才能读取和更换你的 QQ 收藏表情。"
+            "配置方法都写在《SnowLuma安装指引.md》里，跟着点就行。"
+        )
+        body.setObjectName("dialogBody")
+        body.setWordWrap(True)
+        layout.addWidget(body)
+
+        steps = QLabel(
+            "① 去 GitHub 下载 SnowLuma 压缩包并解压（推荐解压到 C:\\SnowLuma，也可自选位置）\n"
+            "② 双击 launcher.bat，按指引在浏览器 WebUI 里登录并加载 QQ\n"
+            "③ 等 SnowLuma 显示「已在线」后，回到本工具点「连接 / 刷新状态」"
+        )
+        steps.setObjectName("dialogStep")
+        steps.setWordWrap(True)
+        layout.addWidget(steps)
+
+        hint = QLabel("提示：以后忘了怎么配置，随时可以点左下角的「SnowLuma 安装指引」按钮再次打开。")
+        hint.setObjectName("dialogHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        guide_button = QPushButton("打开 SnowLuma 配置指引")
+        guide_button.setObjectName("primary")
+        guide_button.setDefault(True)
+        guide_button.clicked.connect(self._open_guide)
+        later_button = QPushButton("稍后配置")
+        later_button.clicked.connect(self.reject)
+        buttons.addWidget(guide_button)
+        buttons.addWidget(later_button)
+        layout.addSpacing(4)
+        layout.addLayout(buttons)
+
+    def _open_guide(self):
+        if open_guide_file(self):
+            self.guide_opened = True
+            self.accept()
+
+
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, screenshot_mode=False):
         super().__init__()
         self.setWindowTitle(f"QQ 随机收藏表情 v{core.VERSION}")
         self.resize(1260, 850)
@@ -90,11 +208,16 @@ class MainWindow(QMainWindow):
         self.task = None
         self.sources_loaded = False
         self.last_schedule_warn = 0.0
+        self.screenshot_mode = bool(screenshot_mode)
+        self.first_run_pending = not self.screenshot_mode and not bool(core.load_state().get("guide_popup_shown"))
         self.mini_timer = QTimer(self)
         self.mini_timer.timeout.connect(self.check_schedule)
         self.mini_timer.start(30000)
         self._build_ui()
-        self.refresh_all()
+        if self.first_run_pending:
+            QTimer.singleShot(250, self.show_first_run_guide)
+        else:
+            self.refresh_all()
 
     # ---------- UI ----------
     def _build_ui(self):
@@ -152,6 +275,9 @@ class MainWindow(QMainWindow):
         self.refresh_button = QPushButton("连接 / 刷新状态")
         self.refresh_button.clicked.connect(self.refresh_all)
         layout.addWidget(self.refresh_button)
+        guide_button = QPushButton("SnowLuma 安装指引")
+        guide_button.clicked.connect(self.open_guide)
+        layout.addWidget(guide_button)
         open_button = QPushButton("打开数据目录")
         open_button.clicked.connect(self.open_data_dir)
         layout.addWidget(open_button)
@@ -352,6 +478,26 @@ class MainWindow(QMainWindow):
     def open_data_dir(self):
         core.DATA_DIR.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(core.DATA_DIR)))
+
+    def open_guide(self):
+        open_guide_file(self)
+
+    def show_first_run_guide(self):
+        if self.screenshot_mode:
+            return
+        state = core.load_state()
+        if state.get("guide_popup_shown"):
+            return
+        dialog = FirstRunGuideDialog(self)
+        dialog.exec()
+        state = core.load_state()
+        state["guide_popup_shown"] = True
+        core.save_state(state)
+        if dialog.guide_opened:
+            self.log("已打开 SnowLuma 安装指引；完成配置后点击「连接 / 刷新状态」")
+        else:
+            self.log("首次使用提示：请先安装并启动 SnowLuma；可随时点击「SnowLuma 安装指引」查看配置方法")
+        self.refresh_all()
 
     def set_busy(self, busy, title=""):
         if title:
@@ -608,7 +754,7 @@ def run(screenshot=None):
     app.setStyle("Fusion")
     app.setFont(QFont("Microsoft YaHei UI", 10))
     app.setStyleSheet(STYLE)
-    window = MainWindow()
+    window = MainWindow(screenshot_mode=bool(screenshot))
     window.show()
     if screenshot:
         def capture():
